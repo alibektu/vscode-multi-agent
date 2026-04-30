@@ -198,6 +198,79 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
 
+    vscode.commands.registerCommand("claudeAgentHub.addDependency", async () => {
+      const session = await pickSession(storage, "Select session to add dependency TO");
+      if (!session) return;
+
+      const siblings = storage.listSessions(session.projectId).filter(
+        (s) => s.id !== session.id
+      );
+      if (siblings.length === 0) {
+        vscode.window.showWarningMessage("No other sessions in this project.");
+        return;
+      }
+
+      const existing = new Set(session.dependsOn ?? []);
+      const available = siblings.filter((s) => !existing.has(s.id));
+      if (available.length === 0) {
+        vscode.window.showInformationMessage("Already depends on all sibling sessions.");
+        return;
+      }
+
+      const picks = await vscode.window.showQuickPick(
+        available.map((s) => ({ label: s.name, description: s.role, id: s.id })),
+        { canPickMany: true, placeHolder: "Select sessions to depend on (inherits their memory)" }
+      );
+      if (!picks || picks.length === 0) return;
+
+      const depChainDepth = getDepthOf(session.id, session.projectId, storage);
+      for (const pick of picks) {
+        const targetDepth = getDepthOf(pick.id, session.projectId, storage);
+        if (depChainDepth + targetDepth + 1 > 3) {
+          vscode.window.showWarningMessage(
+            `Cannot add "${pick.label}" — would exceed max dependency depth of 3.`
+          );
+          continue;
+        }
+        if (!session.dependsOn) session.dependsOn = [];
+        session.dependsOn.push(pick.id);
+      }
+
+      storage.updateSession(session);
+      treeProvider.refresh();
+      vscode.window.showInformationMessage(
+        `Dependencies updated for "${session.name}".`
+      );
+    }),
+
+    vscode.commands.registerCommand("claudeAgentHub.removeDependency", async () => {
+      const session = await pickSession(storage, "Select session to remove dependency FROM");
+      if (!session) return;
+
+      if (!session.dependsOn || session.dependsOn.length === 0) {
+        vscode.window.showInformationMessage(`"${session.name}" has no dependencies.`);
+        return;
+      }
+
+      const depSessions = session.dependsOn
+        .map((id) => storage.getSession(session.projectId, id))
+        .filter((s): s is NonNullable<typeof s> => s !== undefined);
+
+      const picks = await vscode.window.showQuickPick(
+        depSessions.map((s) => ({ label: s.name, id: s.id })),
+        { canPickMany: true, placeHolder: "Select dependencies to remove" }
+      );
+      if (!picks || picks.length === 0) return;
+
+      const toRemove = new Set(picks.map((p) => p.id));
+      session.dependsOn = session.dependsOn.filter((id) => !toRemove.has(id));
+      if (session.dependsOn.length === 0) session.dependsOn = undefined;
+
+      storage.updateSession(session);
+      treeProvider.refresh();
+      vscode.window.showInformationMessage("Dependencies removed.");
+    }),
+
     vscode.commands.registerCommand("claudeAgentHub.deleteProject", async () => {
       const projects = storage.listProjects();
       const pick = await vscode.window.showQuickPick(
@@ -258,6 +331,27 @@ async function pickSession(storage: Storage, placeholder?: string) {
     placeHolder: placeholder ?? "Select session",
   });
   return pick?.session;
+}
+
+function getDepthOf(sessionId: string, projectId: string, storage: Storage): number {
+  const visited = new Set<string>();
+  let maxDepth = 0;
+
+  function walk(id: string, depth: number): void {
+    if (visited.has(id) || depth > 3) return;
+    visited.add(id);
+    if (depth > maxDepth) maxDepth = depth;
+
+    const s = storage.getSession(projectId, id);
+    if (s?.dependsOn) {
+      for (const dep of s.dependsOn) {
+        walk(dep, depth + 1);
+      }
+    }
+  }
+
+  walk(sessionId, 0);
+  return maxDepth;
 }
 
 export function deactivate() {}

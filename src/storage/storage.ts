@@ -217,6 +217,76 @@ export class Storage {
     return content;
   }
 
+  getMemoryWithDependencies(projectId: string, sessionId: string): string {
+    const MAX_DEPTH = 3;
+    const visited = new Set<string>();
+    const sections: string[] = [];
+
+    const ownMemories = this.getSessionMemories(projectId, sessionId);
+    if (ownMemories.length > 0) {
+      let own = "# Your Session Memory\n\n";
+      for (const mem of ownMemories) {
+        own += `## ${mem.name}\n\n${mem.content}\n\n`;
+      }
+      sections.push(own);
+    }
+
+    visited.add(sessionId);
+    const session = this.getSession(projectId, sessionId);
+    if (session?.dependsOn) {
+      this.resolveInheritedMemories(
+        projectId,
+        session.dependsOn,
+        visited,
+        sections,
+        1,
+        MAX_DEPTH
+      );
+    }
+
+    if (sections.length === 0) return "";
+    return sections.join("\n---\n\n");
+  }
+
+  private resolveInheritedMemories(
+    projectId: string,
+    deps: string[],
+    visited: Set<string>,
+    sections: string[],
+    currentDepth: number,
+    maxDepth: number
+  ): void {
+    if (currentDepth > maxDepth) return;
+
+    for (const depId of deps) {
+      if (visited.has(depId)) continue;
+      visited.add(depId);
+
+      const depSession = this.getSession(projectId, depId);
+      if (!depSession) continue;
+
+      const memories = this.getSessionMemories(projectId, depId);
+      if (memories.length > 0) {
+        let section = `# Inherited from: ${depSession.name}\n\n`;
+        for (const mem of memories) {
+          section += `## ${mem.name}\n\n${mem.content}\n\n`;
+        }
+        sections.push(section);
+      }
+
+      if (depSession.dependsOn) {
+        this.resolveInheritedMemories(
+          projectId,
+          depSession.dependsOn,
+          visited,
+          sections,
+          currentDepth + 1,
+          maxDepth
+        );
+      }
+    }
+  }
+
   getMemoryDirPath(projectId: string, sessionId: string): string {
     return this.getMemoryDir(projectId, sessionId);
   }

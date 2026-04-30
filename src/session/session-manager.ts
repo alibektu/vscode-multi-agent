@@ -36,7 +36,7 @@ export class SessionManager {
 
     const workingDir = session.worktree?.path ?? fallbackDir;
 
-    const memoryContent = this.storage.getMemoryAsClaudeMd(
+    const memoryContent = this.storage.getMemoryWithDependencies(
       session.projectId,
       session.id
     );

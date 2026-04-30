@@ -82,9 +82,12 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     };
 
     const memories = this.storage.getSessionMemories(session.projectId, session.id);
-    if (memories.length > 0) {
-      item.tooltip = `${session.name} — ${session.role}\n${memories.length} memories${worktreeTag}`;
-    }
+    const depCount = session.dependsOn?.length ?? 0;
+    const parts = [`${session.name} — ${session.role}`];
+    if (memories.length > 0) parts.push(`${memories.length} memories`);
+    if (depCount > 0) parts.push(`depends on ${depCount} session(s)`);
+    if (session.worktree) parts.push(session.worktree.branch);
+    item.tooltip = parts.join("\n");
 
     return item;
   }

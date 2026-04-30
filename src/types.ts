@@ -15,6 +15,7 @@ export interface Session {
   createdAt: string;
   lastActiveAt?: string;
   worktree?: WorktreeInfo;
+  dependsOn?: string[];
 }
 
 export interface WorktreeInfo {

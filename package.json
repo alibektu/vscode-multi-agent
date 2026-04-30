@@ -37,6 +37,14 @@
         "title": "Claude Agent Hub: Share Memory Between Sessions"
       },
       {
+        "command": "claudeAgentHub.addDependency",
+        "title": "Claude Agent Hub: Add Session Dependency"
+      },
+      {
+        "command": "claudeAgentHub.removeDependency",
+        "title": "Claude Agent Hub: Remove Session Dependency"
+      },
+      {
         "command": "claudeAgentHub.createWorktree",
         "title": "Claude Agent Hub: Create Worktree for Session"
       },
