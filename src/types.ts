@@ -27,8 +27,18 @@ export interface MemoryFile {
   name: string;
   description: string;
   type: "knowledge" | "reference" | "feedback";
+  status: "active" | "archived";
   content: string;
   filePath: string;
+  created?: string;
+  lastUsed?: string;
+}
+
+export interface MemoryMeta {
+  tokenBudget: number;
+  currentTokens: number;
+  activeCount: number;
+  archivedCount: number;
 }
 
 export interface ProjectIndex {

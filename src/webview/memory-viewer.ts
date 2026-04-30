@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { Session, MemoryFile } from "../types";
+import { Session, MemoryFile, MemoryMeta } from "../types";
 import { Storage } from "../storage/storage";
 
 export class MemoryViewerPanel {
@@ -61,7 +61,11 @@ export class MemoryViewerPanel {
       this.session.projectId,
       this.session.id
     );
-    this.panel.webview.html = this.getHtml(memories);
+    const meta = this.storage.getMemoryMeta(
+      this.session.projectId,
+      this.session.id
+    );
+    this.panel.webview.html = this.getHtml(memories, meta);
   }
 
   private async handleMessage(msg: any): Promise<void> {
@@ -100,18 +104,39 @@ export class MemoryViewerPanel {
         await vscode.window.showTextDocument(uri);
         break;
       }
+      case "archiveMemory": {
+        this.storage.archiveMemory(
+          this.session.projectId,
+          this.session.id,
+          msg.filePath
+        );
+        this.update();
+        vscode.window.showInformationMessage(`Archived "${msg.name}".`);
+        break;
+      }
+      case "promoteMemory": {
+        this.storage.promoteMemory(
+          this.session.projectId,
+          this.session.id,
+          msg.filePath
+        );
+        this.update();
+        vscode.window.showInformationMessage(`Promoted "${msg.name}" to active.`);
+        break;
+      }
       case "deleteMemory": {
         const confirm = await vscode.window.showWarningMessage(
-          `Delete memory "${msg.name}"?`,
+          `Permanently delete memory "${msg.name}"?`,
           { modal: true },
           "Delete"
         );
         if (confirm !== "Delete") return;
 
-        const fs = await import("fs");
-        if (fs.existsSync(msg.filePath)) {
-          fs.unlinkSync(msg.filePath);
-        }
+        this.storage.deleteMemory(
+          this.session.projectId,
+          this.session.id,
+          msg.filePath
+        );
         this.update();
         break;
       }
@@ -122,24 +147,46 @@ export class MemoryViewerPanel {
     }
   }
 
-  private getHtml(memories: MemoryFile[]): string {
-    const memoryCards = memories
-      .map(
-        (m) => `
-      <div class="memory-card">
+  private getHtml(memories: MemoryFile[], meta: MemoryMeta): string {
+    const active = memories.filter((m) => m.status === "active");
+    const archived = memories.filter((m) => m.status === "archived");
+    const budgetPercent = Math.min(
+      100,
+      Math.round((meta.currentTokens / meta.tokenBudget) * 100)
+    );
+    const budgetColor =
+      budgetPercent > 80
+        ? "var(--vscode-errorForeground)"
+        : budgetPercent > 60
+          ? "var(--vscode-charts-orange)"
+          : "var(--vscode-charts-green)";
+
+    const renderCard = (m: MemoryFile) => {
+      const isArchived = m.status === "archived";
+      const actionBtn = isArchived
+        ? `<button class="btn-icon btn-promote" onclick="promoteMemory('${this.escapeAttr(m.name)}', '${this.escapeAttr(m.filePath)}')">Activate</button>`
+        : `<button class="btn-icon btn-archive" onclick="archiveMemory('${this.escapeAttr(m.name)}', '${this.escapeAttr(m.filePath)}')">Archive</button>`;
+
+      return `
+      <div class="memory-card ${isArchived ? "archived" : ""}">
         <div class="memory-header">
           <span class="memory-type type-${m.type}">${m.type}</span>
+          ${isArchived ? '<span class="status-badge archived-badge">ARCHIVED</span>' : ""}
           <h3>${this.escapeHtml(m.name)}</h3>
           <div class="memory-actions">
             <button class="btn-icon" onclick="openFile('${this.escapeAttr(m.filePath)}')">Edit</button>
+            ${actionBtn}
             <button class="btn-icon btn-danger" onclick="deleteMemory('${this.escapeAttr(m.name)}', '${this.escapeAttr(m.filePath)}')">Delete</button>
           </div>
         </div>
         <p class="memory-desc">${this.escapeHtml(m.description)}</p>
+        ${m.created ? `<p class="memory-meta">Created: ${m.created.split("T")[0]}${m.lastUsed ? ` | Last used: ${m.lastUsed.split("T")[0]}` : ""}</p>` : ""}
         <pre class="memory-content">${this.escapeHtml(m.content)}</pre>
-      </div>`
-      )
-      .join("\n");
+      </div>`;
+    };
+
+    const activeCards = active.map(renderCard).join("\n");
+    const archivedCards = archived.map(renderCard).join("\n");
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -163,19 +210,13 @@ export class MemoryViewerPanel {
       border-bottom: 1px solid var(--vscode-panel-border);
       padding-bottom: 12px;
     }
-    .header h1 {
-      margin: 0;
-      font-size: 1.4em;
-    }
+    .header h1 { margin: 0; font-size: 1.4em; }
     .header .subtitle {
       color: var(--vscode-descriptionForeground);
       font-size: 0.9em;
       margin-top: 4px;
     }
-    .toolbar {
-      display: flex;
-      gap: 8px;
-    }
+    .toolbar { display: flex; gap: 8px; }
     .btn {
       background: var(--vscode-button-background);
       color: var(--vscode-button-foreground);
@@ -185,9 +226,7 @@ export class MemoryViewerPanel {
       border-radius: 2px;
       font-size: 0.85em;
     }
-    .btn:hover {
-      background: var(--vscode-button-hoverBackground);
-    }
+    .btn:hover { background: var(--vscode-button-hoverBackground); }
     .btn-icon {
       background: transparent;
       color: var(--vscode-textLink-foreground);
@@ -196,44 +235,64 @@ export class MemoryViewerPanel {
       padding: 2px 6px;
       font-size: 0.8em;
     }
-    .btn-icon:hover {
-      text-decoration: underline;
-    }
-    .btn-danger {
-      color: var(--vscode-errorForeground);
-    }
-    .stats {
-      display: flex;
-      gap: 16px;
+    .btn-icon:hover { text-decoration: underline; }
+    .btn-danger { color: var(--vscode-errorForeground); }
+    .btn-archive { color: var(--vscode-charts-orange); }
+    .btn-promote { color: var(--vscode-charts-green); }
+
+    .budget-bar {
       margin-bottom: 16px;
+      padding: 10px 14px;
+      background: var(--vscode-editor-inactiveSelectionBackground);
+      border-radius: 4px;
     }
+    .budget-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85em;
+      margin-bottom: 6px;
+    }
+    .budget-track {
+      height: 6px;
+      background: var(--vscode-panel-border);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .budget-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.3s;
+    }
+
+    .stats { display: flex; gap: 16px; margin-bottom: 16px; }
     .stat {
       background: var(--vscode-editor-inactiveSelectionBackground);
       padding: 8px 14px;
       border-radius: 4px;
       font-size: 0.85em;
     }
-    .stat strong {
-      display: block;
-      font-size: 1.3em;
-      margin-bottom: 2px;
+    .stat strong { display: block; font-size: 1.3em; margin-bottom: 2px; }
+
+    .section-title {
+      font-size: 1.1em;
+      margin: 20px 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--vscode-panel-border);
     }
+
     .memory-card {
       border: 1px solid var(--vscode-panel-border);
       border-radius: 4px;
       padding: 12px 16px;
       margin-bottom: 12px;
     }
+    .memory-card.archived { opacity: 0.6; }
     .memory-header {
       display: flex;
       align-items: center;
       gap: 10px;
     }
-    .memory-header h3 {
-      margin: 0;
-      flex: 1;
-      font-size: 1em;
-    }
+    .memory-header h3 { margin: 0; flex: 1; font-size: 1em; }
     .memory-type {
       font-size: 0.7em;
       padding: 2px 6px;
@@ -241,22 +300,29 @@ export class MemoryViewerPanel {
       text-transform: uppercase;
       font-weight: bold;
     }
-    .type-knowledge {
-      background: var(--vscode-charts-blue);
-      color: white;
+    .type-knowledge { background: var(--vscode-charts-blue); color: white; }
+    .type-reference { background: var(--vscode-charts-green); color: white; }
+    .type-feedback { background: var(--vscode-charts-orange); color: white; }
+    .status-badge {
+      font-size: 0.65em;
+      padding: 1px 5px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      font-weight: bold;
     }
-    .type-reference {
-      background: var(--vscode-charts-green);
-      color: white;
-    }
-    .type-feedback {
-      background: var(--vscode-charts-orange);
-      color: white;
+    .archived-badge {
+      background: var(--vscode-descriptionForeground);
+      color: var(--vscode-editor-background);
     }
     .memory-desc {
       color: var(--vscode-descriptionForeground);
       margin: 6px 0;
       font-size: 0.85em;
+    }
+    .memory-meta {
+      color: var(--vscode-descriptionForeground);
+      font-size: 0.75em;
+      margin: 4px 0;
     }
     .memory-content {
       background: var(--vscode-textCodeBlock-background);
@@ -274,9 +340,7 @@ export class MemoryViewerPanel {
       color: var(--vscode-descriptionForeground);
       padding: 40px;
     }
-    .empty-state h2 {
-      margin-bottom: 8px;
-    }
+    .empty-state h2 { margin-bottom: 8px; }
   </style>
 </head>
 <body>
@@ -291,14 +355,28 @@ export class MemoryViewerPanel {
     </div>
   </div>
 
-  <div class="stats">
-    <div class="stat"><strong>${memories.length}</strong>memories</div>
-    <div class="stat"><strong>${memories.filter((m) => m.type === "knowledge").length}</strong>knowledge</div>
-    <div class="stat"><strong>${memories.filter((m) => m.type === "reference").length}</strong>references</div>
-    <div class="stat"><strong>${memories.filter((m) => m.type === "feedback").length}</strong>feedback</div>
+  <div class="budget-bar">
+    <div class="budget-label">
+      <span>Token Budget</span>
+      <span style="color: ${budgetColor}">${meta.currentTokens.toLocaleString()} / ${meta.tokenBudget.toLocaleString()} tokens (${budgetPercent}%)</span>
+    </div>
+    <div class="budget-track">
+      <div class="budget-fill" style="width: ${budgetPercent}%; background: ${budgetColor}"></div>
+    </div>
   </div>
 
-  ${memories.length === 0 ? '<div class="empty-state"><h2>No memories yet</h2><p>This session hasn\'t accumulated any knowledge. Start the session and let the agent work, or add memories manually.</p></div>' : memoryCards}
+  <div class="stats">
+    <div class="stat"><strong>${active.length}</strong>active</div>
+    <div class="stat"><strong>${archived.length}</strong>archived</div>
+    <div class="stat"><strong>${memories.filter((m) => m.type === "knowledge").length}</strong>knowledge</div>
+    <div class="stat"><strong>${memories.filter((m) => m.type === "reference").length}</strong>references</div>
+  </div>
+
+  ${active.length === 0 && archived.length === 0 ? '<div class="empty-state"><h2>No memories yet</h2><p>Start the session and let the agent work, or add memories manually.</p></div>' : ""}
+
+  ${active.length > 0 ? `<h2 class="section-title">Active Memories</h2>\n${activeCards}` : ""}
+
+  ${archived.length > 0 ? `<h2 class="section-title">Archived</h2>\n${archivedCards}` : ""}
 
   <script>
     const vscode = acquireVsCodeApi();
@@ -309,6 +387,14 @@ export class MemoryViewerPanel {
 
     function openFile(filePath) {
       vscode.postMessage({ command: 'openFile', filePath });
+    }
+
+    function archiveMemory(name, filePath) {
+      vscode.postMessage({ command: 'archiveMemory', name, filePath });
+    }
+
+    function promoteMemory(name, filePath) {
+      vscode.postMessage({ command: 'promoteMemory', name, filePath });
     }
 
     function deleteMemory(name, filePath) {

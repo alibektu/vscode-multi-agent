@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import * as fs from "fs";
+import * as path from "path";
 import { Session } from "../types";
 import { Storage } from "../storage/storage";
 
@@ -36,15 +38,10 @@ export class SessionManager {
 
     const workingDir = session.worktree?.path ?? fallbackDir;
 
-    const memoryContent = this.storage.getMemoryWithDependencies(
+    const systemPrompt = this.storage.buildSystemPrompt(
       session.projectId,
       session.id
     );
-
-    const env: Record<string, string> = {};
-    if (memoryContent) {
-      env["CLAUDE_AGENT_HUB_MEMORY"] = memoryContent;
-    }
 
     const terminalName = session.worktree
       ? `🤖 ${session.name} [${session.worktree.branch}]`
@@ -53,14 +50,13 @@ export class SessionManager {
     const terminal = vscode.window.createTerminal({
       name: terminalName,
       cwd: workingDir,
-      env,
     });
 
     this.terminals.set(key, terminal);
     terminal.show();
 
-    const claudeArgs = this.buildClaudeCommand(session, memoryContent);
-    terminal.sendText(claudeArgs);
+    const claudeCmd = this.buildClaudeCommand(session, systemPrompt, workingDir);
+    terminal.sendText(claudeCmd);
 
     session.status = "active";
     session.lastActiveAt = new Date().toISOString();
@@ -76,6 +72,7 @@ export class SessionManager {
       this.terminals.delete(key);
     }
 
+    this.storage.recalculateMeta(session.projectId, session.id);
     await this.startSession(session, fallbackDir);
   }
 
@@ -83,15 +80,17 @@ export class SessionManager {
     return this.terminals.has(`${projectId}/${sessionId}`);
   }
 
-  private buildClaudeCommand(session: Session, memoryContent: string): string {
-    let cmd = "claude";
+  private buildClaudeCommand(
+    session: Session,
+    systemPrompt: string,
+    workingDir: string
+  ): string {
+    if (!systemPrompt) return "claude";
 
-    if (memoryContent) {
-      const escaped = memoryContent.replace(/'/g, "'\\''");
-      cmd += ` --system-prompt '${escaped}'`;
-    }
+    const promptFile = path.join(workingDir, `.claude-agent-hub-prompt-${session.id}.md`);
+    fs.writeFileSync(promptFile, systemPrompt);
 
-    return cmd;
+    return `claude --system-prompt "$(cat '${promptFile}')"`;
   }
 
   dispose(): void {
