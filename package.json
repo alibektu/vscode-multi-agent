@@ -1,0 +1,80 @@
+{
+  "name": "claude-agent-hub",
+  "displayName": "Claude Agent Hub",
+  "description": "Multi-agent orchestration for VS Code — manage multiple persistent Claude Code sessions organized by project",
+  "version": "0.1.0",
+  "publisher": "alibek",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeAgentHub.createProject",
+        "title": "Claude Agent Hub: Create Project"
+      },
+      {
+        "command": "claudeAgentHub.createSession",
+        "title": "Claude Agent Hub: Create Session"
+      },
+      {
+        "command": "claudeAgentHub.startSession",
+        "title": "Claude Agent Hub: Start Session"
+      },
+      {
+        "command": "claudeAgentHub.clearContext",
+        "title": "Claude Agent Hub: Clear Session Context"
+      },
+      {
+        "command": "claudeAgentHub.viewMemory",
+        "title": "Claude Agent Hub: View Session Memory"
+      },
+      {
+        "command": "claudeAgentHub.shareMemory",
+        "title": "Claude Agent Hub: Share Memory Between Sessions"
+      },
+      {
+        "command": "claudeAgentHub.deleteProject",
+        "title": "Claude Agent Hub: Delete Project"
+      },
+      {
+        "command": "claudeAgentHub.deleteSession",
+        "title": "Claude Agent Hub: Delete Session"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "claude-agent-hub",
+          "title": "Claude Agent Hub",
+          "icon": "resources/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "claude-agent-hub": [
+        {
+          "id": "claudeAgentHub.projectTree",
+          "name": "Projects & Sessions"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.56.0",
+    "typescript": "^5.3.0"
+  }
+}
