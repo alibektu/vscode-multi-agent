@@ -67,8 +67,10 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       session.name,
       vscode.TreeItemCollapsibleState.None
     );
-    item.contextValue = "session";
-    item.description = session.role;
+    item.contextValue = session.worktree ? "session-worktree" : "session";
+
+    const worktreeTag = session.worktree ? ` [${session.worktree.branch}]` : "";
+    item.description = `${session.role}${worktreeTag}`;
 
     const statusIcon = this.getStatusIcon(session.status);
     item.iconPath = new vscode.ThemeIcon(statusIcon);
@@ -78,6 +80,11 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       title: "Start Session",
       arguments: [session],
     };
+
+    const memories = this.storage.getSessionMemories(session.projectId, session.id);
+    if (memories.length > 0) {
+      item.tooltip = `${session.name} — ${session.role}\n${memories.length} memories${worktreeTag}`;
+    }
 
     return item;
   }

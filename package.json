@@ -37,6 +37,14 @@
         "title": "Claude Agent Hub: Share Memory Between Sessions"
       },
       {
+        "command": "claudeAgentHub.createWorktree",
+        "title": "Claude Agent Hub: Create Worktree for Session"
+      },
+      {
+        "command": "claudeAgentHub.removeWorktree",
+        "title": "Claude Agent Hub: Remove Session Worktree"
+      },
+      {
         "command": "claudeAgentHub.deleteProject",
         "title": "Claude Agent Hub: Delete Project"
       },

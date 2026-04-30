@@ -1,11 +1,14 @@
 import * as vscode from "vscode";
 import { Storage } from "./storage/storage";
 import { SessionManager } from "./session/session-manager";
+import { WorktreeManager } from "./session/worktree-manager";
 import { ProjectTreeProvider } from "./tree/tree-provider";
+import { MemoryViewerPanel } from "./webview/memory-viewer";
 
 export function activate(context: vscode.ExtensionContext) {
   const storage = new Storage();
   const sessionManager = new SessionManager(storage);
+  const worktreeManager = new WorktreeManager(storage);
   const treeProvider = new ProjectTreeProvider(storage);
 
   vscode.window.registerTreeDataProvider("claudeAgentHub.projectTree", treeProvider);
@@ -98,9 +101,7 @@ export function activate(context: vscode.ExtensionContext) {
       const session = await pickSession(storage);
       if (!session) return;
 
-      const memoryDir = storage.getMemoryDirPath(session.projectId, session.id);
-      const uri = vscode.Uri.file(memoryDir);
-      await vscode.commands.executeCommand("revealInExplorer", uri);
+      MemoryViewerPanel.show(session, storage, context.extensionUri);
     }),
 
     vscode.commands.registerCommand("claudeAgentHub.shareMemory", async () => {
@@ -144,6 +145,59 @@ export function activate(context: vscode.ExtensionContext) {
       );
     }),
 
+    vscode.commands.registerCommand("claudeAgentHub.createWorktree", async () => {
+      const session = await pickSession(storage);
+      if (!session) return;
+
+      if (session.worktree) {
+        vscode.window.showInformationMessage(
+          `Session "${session.name}" already has a worktree at ${session.worktree.path}`
+        );
+        return;
+      }
+
+      try {
+        const info = await worktreeManager.createWorktree(session);
+        treeProvider.refresh();
+        vscode.window.showInformationMessage(
+          `Worktree created: ${info.branch} at ${info.path}`
+        );
+      } catch (err) {
+        vscode.window.showErrorMessage(
+          `Failed to create worktree: ${err instanceof Error ? err.message : err}`
+        );
+      }
+    }),
+
+    vscode.commands.registerCommand("claudeAgentHub.removeWorktree", async () => {
+      const session = await pickSession(storage);
+      if (!session) return;
+
+      if (!session.worktree) {
+        vscode.window.showInformationMessage(
+          `Session "${session.name}" has no worktree.`
+        );
+        return;
+      }
+
+      const confirm = await vscode.window.showWarningMessage(
+        `Remove worktree for "${session.name}"? Branch: ${session.worktree.branch}`,
+        { modal: true },
+        "Remove"
+      );
+      if (confirm !== "Remove") return;
+
+      try {
+        await worktreeManager.removeWorktree(session);
+        treeProvider.refresh();
+        vscode.window.showInformationMessage("Worktree removed.");
+      } catch (err) {
+        vscode.window.showErrorMessage(
+          `Failed to remove worktree: ${err instanceof Error ? err.message : err}`
+        );
+      }
+    }),
+
     vscode.commands.registerCommand("claudeAgentHub.deleteProject", async () => {
       const projects = storage.listProjects();
       const pick = await vscode.window.showQuickPick(
@@ -174,6 +228,9 @@ export function activate(context: vscode.ExtensionContext) {
       );
       if (confirm !== "Delete") return;
 
+      if (session.worktree) {
+        await worktreeManager.removeWorktree(session);
+      }
       storage.deleteSession(session.projectId, session.id);
       treeProvider.refresh();
     })

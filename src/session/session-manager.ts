@@ -25,7 +25,7 @@ export class SessionManager {
     });
   }
 
-  async startSession(session: Session, workingDir: string): Promise<void> {
+  async startSession(session: Session, fallbackDir: string): Promise<void> {
     const key = `${session.projectId}/${session.id}`;
 
     if (this.terminals.has(key)) {
@@ -33,6 +33,8 @@ export class SessionManager {
       existing.show();
       return;
     }
+
+    const workingDir = session.worktree?.path ?? fallbackDir;
 
     const memoryContent = this.storage.getMemoryAsClaudeMd(
       session.projectId,
@@ -44,8 +46,12 @@ export class SessionManager {
       env["CLAUDE_AGENT_HUB_MEMORY"] = memoryContent;
     }
 
+    const terminalName = session.worktree
+      ? `🤖 ${session.name} [${session.worktree.branch}]`
+      : `🤖 ${session.name}`;
+
     const terminal = vscode.window.createTerminal({
-      name: `🤖 ${session.name}`,
+      name: terminalName,
       cwd: workingDir,
       env,
     });
@@ -61,7 +67,7 @@ export class SessionManager {
     this.storage.updateSession(session);
   }
 
-  async clearContext(session: Session, workingDir: string): Promise<void> {
+  async clearContext(session: Session, fallbackDir: string): Promise<void> {
     const key = `${session.projectId}/${session.id}`;
     const existing = this.terminals.get(key);
 
@@ -70,7 +76,7 @@ export class SessionManager {
       this.terminals.delete(key);
     }
 
-    await this.startSession(session, workingDir);
+    await this.startSession(session, fallbackDir);
   }
 
   isSessionActive(projectId: string, sessionId: string): boolean {
